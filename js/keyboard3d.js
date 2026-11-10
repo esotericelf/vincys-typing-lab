@@ -97,11 +97,6 @@ export class VirtualKeyboard {
     }
   }
 
-  toggleVisible() {
-    this.setVisible(!this.visible);
-    return this.visible;
-  }
-
   applyTheme(palette) {
     this.palette = { ...DEFAULT_KB, ...palette };
     const p = this.palette;

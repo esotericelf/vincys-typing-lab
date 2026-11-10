@@ -224,7 +224,6 @@ export class MobileUi {
   _applyImeMode() {
     const body = document.body;
     body.classList.toggle('mobile-native-ime', this.mobile && this.nativeIme);
-    body.classList.toggle('mobile-virtual-kb', this.mobile && !this.nativeIme);
 
     if (this.imeToggle) {
       this.imeToggle.setAttribute('aria-pressed', this.nativeIme ? 'true' : 'false');

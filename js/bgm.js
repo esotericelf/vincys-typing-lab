@@ -166,11 +166,6 @@ export class BgmManager {
     this._emitTrack();
   }
 
-  toggle() {
-    this.setEnabled(!this.enabled);
-    return this.enabled;
-  }
-
   setVolume(vol01) {
     this.volume = Math.max(0, Math.min(1, Number(vol01) || 0));
     savePrefs({ bgmVolume: this.volume });

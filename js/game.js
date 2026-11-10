@@ -106,19 +106,10 @@ export class TypingGame {
 
   /** Reset stats and continue with a fresh character (same play mode). */
   restartSession() {
-    if (!this.running && this.playMode !== 'race') {
-      // Allow restart from idle mid-session UI by re-entering current mode
-    }
     const mode = this.playMode || 'drill';
     this.hideReveal();
     this.hideCandidates();
     this.start(mode);
-  }
-
-  /** Effective dwell including +0.2s default bump for timed modes */
-  getEffectiveRevealDelay() {
-    if (!this.revealDelayMs) return 0;
-    return this.revealDelayMs + 200;
   }
 
   isRevealVisible() {
@@ -866,11 +857,6 @@ export class TypingGame {
     this._flashDom('bad');
     this._tickHud();
     return false;
-  }
-
-  /** @deprecated use commitPageCandidate — kept for key handler name */
-  selectCandidateByIndex(pageIndex) {
-    return this.commitPageCandidate(pageIndex);
   }
 
   showCandidates(quickCode, { intoReveal = false } = {}) {

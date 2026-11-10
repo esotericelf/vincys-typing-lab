@@ -346,7 +346,6 @@ export class ThemeManager {
   constructor() {
     this.currentId = loadSavedId();
     this._sceneApi = null;
-    this._listeners = new Set();
   }
 
   get current() {
@@ -360,11 +359,6 @@ export class ThemeManager {
   /** Bind Three.js scene objects once after creation */
   bindScene(api) {
     this._sceneApi = api;
-  }
-
-  onChange(fn) {
-    this._listeners.add(fn);
-    return () => this._listeners.delete(fn);
   }
 
   _isMobileViewport() {
@@ -484,13 +478,6 @@ export class ThemeManager {
     const theme = this.current;
     this.applyCss(theme);
     this.applyThree(theme);
-    this._listeners.forEach((fn) => {
-      try {
-        fn(theme);
-      } catch {
-        /* ignore */
-      }
-    });
     return theme;
   }
 
