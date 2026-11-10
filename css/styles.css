@@ -1436,8 +1436,8 @@ body.is-mobile.race-summary-open #race-summary-modal {
   text-align: left;
   padding-top: 0.45rem;
   border-top: 1px solid var(--border);
-  max-height: 38vh;
-  overflow: hidden;
+  max-height: 48vh;
+  overflow-y: auto;
 }
 
 .sample-list {
@@ -1460,6 +1460,56 @@ body.is-mobile.race-summary-open #race-summary-modal {
 .sample-btn.active {
   border-color: var(--cyan);
   color: var(--cyan);
+}
+
+.song-search {
+  margin: 0.65rem 0 0.85rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.song-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: stretch;
+  margin-top: 0.35rem;
+}
+
+.song-query-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  padding: 0.5rem 0.65rem;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  color: var(--text);
+  outline: none;
+}
+
+.song-query-input:focus {
+  border-color: var(--cyan);
+}
+
+.song-fetch-btn {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.85rem !important;
+  font-size: 0.82rem !important;
+  min-width: auto !important;
+}
+
+.song-status {
+  margin: 0.45rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.35;
+  min-height: 1.1em;
+}
+
+.song-status.is-error {
+  color: var(--err);
 }
 
 .upload-row {

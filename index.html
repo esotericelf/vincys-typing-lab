@@ -365,6 +365,24 @@
         <div class="race-setup" id="race-setup">
           <p class="start-section-label">文章競速</p>
           <div class="sample-list" id="sample-list"></div>
+
+          <div class="song-search" id="song-search">
+            <p class="start-section-label">動態歌曲（YouTube → 歌詞 + MIDI）</p>
+            <div class="song-search-row">
+              <input
+                type="search"
+                id="song-query"
+                class="song-query-input"
+                placeholder="搜尋歌曲／歌手，例如：周杰倫 晴天"
+                autocomplete="off"
+                enterkeyhint="search"
+                aria-label="YouTube 歌曲搜尋"
+              />
+              <button type="button" class="start-btn song-fetch-btn" id="btn-fetch-song">載入歌曲</button>
+            </div>
+            <p class="song-status" id="song-status" aria-live="polite"></p>
+          </div>
+
           <div class="upload-row">
             <label class="upload-btn">
               上傳 .txt 文章

@@ -13,13 +13,35 @@ import { GameAudio } from './audio.js';
 
 const VALID_KEYS = new Set(Object.keys(CANGJIE_RADICALS));
 
-function formatRaceClockStatic(sec) {
-  const s = Math.max(0, Math.floor(Number(sec) || 0));
+/**
+ * Format seconds as `m:ss` for race HUD / summary.
+ * @param {number} sec
+ * @param {{ round?: 'floor' | 'ceil' }} [opts]
+ *   - `floor` — elapsed clocks
+ *   - `ceil` — remaining / goal clocks (avoid flashing 0:00 early)
+ */
+export function formatRaceClock(sec, { round = 'floor' } = {}) {
+  const raw = Number(sec) || 0;
+  const s = Math.max(0, round === 'ceil' ? Math.ceil(raw) : Math.floor(raw));
   const m = Math.floor(s / 60);
   const r = String(s % 60).padStart(2, '0');
   return `${m}:${r}`;
 }
 
+/**
+ * TypingGame — drill / race state machine for 倉頡 & 速成 practice.
+ *
+ * Public API (call from UI / input layer):
+ * - {@link TypingGame#start} — begin drill or race session
+ * - {@link TypingGame#handleLetter} — radical key (A–Z)
+ * - {@link TypingGame#handleSpaceSubmit} — Space: Quick pick #1 or code submit
+ * - {@link TypingGame#backspace} — erase buffer / exit candidate pick
+ * - {@link TypingGame#commitPageCandidate} — commit 速成 candidate by page index (0–8)
+ * - {@link TypingGame#restartSession} — reset stats and re-enter current play mode
+ *
+ * Related: `handleNativeChar`, `showReveal`, `skipRevealToNext`, `setMode`,
+ * `setDifficulty`, `loadRaceText`, `setRaceLimit`, `setRaceBreakdown`.
+ */
 export class TypingGame {
   constructor({ keyboard, screen, onHudUpdate, onRaceUpdate, onRaceComplete = null, mobileUi = null }) {
     this.keyboard = keyboard;
@@ -53,6 +75,15 @@ export class TypingGame {
     this.raceEnded = false;
     /** Race: show 2.5s 拆碼視窗 after each success (default off for speed) */
     this.raceBreakdown = false;
+
+    /** Dynamic YouTube song session (lyrics + MIDI rhythm) */
+    this.songMeta = null;
+    /** @type {Array<{ text: string, start: number, end: number }>} */
+    this.songLyrics = [];
+    /** @type {Array<{ start: number, end: number, pitch: number, amplitude?: number }>} */
+    this.midiNotes = [];
+    this.midiDataB64 = '';
+    this.songSyncEnabled = false;
 
     this.stats = {
       correctKeys: 0,
@@ -104,7 +135,10 @@ export class TypingGame {
     this.fastPractice = !!enabled;
   }
 
-  /** Reset stats and continue with a fresh character (same play mode). */
+  /**
+   * Reset stats and re-enter the current play mode (drill or race).
+   * Clears reveal/candidate UI, then calls {@link TypingGame#start}.
+   */
   restartSession() {
     const mode = this.playMode || 'drill';
     this.hideReveal();
@@ -232,6 +266,12 @@ export class TypingGame {
       .filter(Boolean);
   }
 
+  /**
+   * Begin a session.
+   * @param {'drill'|'race'} [playMode='drill']
+   *   - `drill` — random pool characters by difficulty
+   *   - `race` — requires {@link TypingGame#loadRaceText} first; advances by sentence
+   */
   start(playMode = 'drill') {
     this.stopTimer();
     this._clearRevealCountdown();
@@ -331,11 +371,121 @@ export class TypingGame {
     this.raceSentenceIndex = 0;
     this.raceCharInSentence = 0;
     this.raceEnded = false;
+    // Clear prior song sync unless loadSongMedia follows
+    if (!this.songMeta || this.songMeta.title !== title) {
+      this.songSyncEnabled = false;
+    }
     return {
       sequenceLength: this.raceSeq.length,
       sentenceCount: this.raceSentences.length,
       metrics: this.raceMetrics,
     };
+  }
+
+  /**
+   * Hook API song payload into the race state machine.
+   * Lyrics become the typed race passage; MIDI note timings drive sync helpers.
+   * @param {{
+   *   title?: string,
+   *   lyrics?: Array<{ text: string, start?: number, end?: number }>,
+   *   midiData?: string,
+   *   midiNotes?: Array<{ start: number, end: number, pitch: number, amplitude?: number }>,
+   *   videoId?: string,
+   *   duration?: number,
+   *   url?: string,
+   * }} media
+   */
+  loadSongMedia(media) {
+    const lyrics = Array.isArray(media?.lyrics) ? media.lyrics : [];
+    const text = lyrics
+      .map((b) => String(b?.text || '').trim())
+      .filter(Boolean)
+      .join('\n');
+
+    const title = media?.title || '動態歌曲';
+    const loaded = this.loadRaceText(text, title);
+
+    this.songLyrics = lyrics.map((b) => ({
+      text: String(b?.text || '').trim(),
+      start: Number(b?.start) || 0,
+      end: Number(b?.end) || 0,
+    }));
+    this.midiNotes = Array.isArray(media?.midiNotes)
+      ? media.midiNotes
+          .map((n) => ({
+            start: Number(n?.start) || 0,
+            end: Number(n?.end) || 0,
+            pitch: Number(n?.pitch) || 0,
+            amplitude: Number(n?.amplitude) || 0,
+          }))
+          .filter((n) => n.end > n.start)
+          .sort((a, b) => a.start - b.start || a.pitch - b.pitch)
+      : [];
+    this.midiDataB64 = typeof media?.midiData === 'string' ? media.midiData : '';
+    this.songMeta = {
+      title,
+      videoId: media?.videoId || '',
+      duration: Number(media?.duration) || 0,
+      url: media?.url || '',
+      lyricCount: this.songLyrics.length,
+      noteCount: this.midiNotes.length,
+    };
+    this.songSyncEnabled = this.midiNotes.length > 0 || this.songLyrics.length > 0;
+
+    if (this.raceMetrics) {
+      this.raceMetrics.song = this.songMeta;
+    }
+
+    return {
+      ...loaded,
+      songMeta: this.songMeta,
+      lyricCount: this.songLyrics.length,
+      noteCount: this.midiNotes.length,
+    };
+  }
+
+  /** Elapsed seconds since race/song session start. */
+  getSongElapsedSec() {
+    if (!this.startedAt) return 0;
+    return Math.max(0, (performance.now() - this.startedAt) / 1000);
+  }
+
+  /**
+   * Active lyric line for the current song clock (null if none).
+   * @param {number} [atSec]
+   */
+  getActiveLyric(atSec = this.getSongElapsedSec()) {
+    if (!this.songLyrics.length) return null;
+    const t = Number(atSec) || 0;
+    let current = this.songLyrics[0];
+    for (const line of this.songLyrics) {
+      if (t >= line.start) current = line;
+      if (t >= line.start && t < line.end) return line;
+    }
+    return current || null;
+  }
+
+  /**
+   * MIDI notes sounding at (or nearest after) the given time — drives rhythm UI.
+   * @param {number} [atSec]
+   * @param {number} [windowSec=0.12]
+   */
+  getActiveMidiNotes(atSec = this.getSongElapsedSec(), windowSec = 0.12) {
+    if (!this.midiNotes.length) return [];
+    const t = Number(atSec) || 0;
+    const w = Math.max(0.02, Number(windowSec) || 0.12);
+    return this.midiNotes.filter((n) => t + w >= n.start && t <= n.end + w);
+  }
+
+  /**
+   * Suggested race time limit from song duration (0 if unknown).
+   */
+  getSuggestedSongLimitSec() {
+    const d = Number(this.songMeta?.duration) || 0;
+    if (d > 0) return Math.min(3600, Math.ceil(d) + 5);
+    if (!this.songLyrics.length) return 0;
+    const last = this.songLyrics[this.songLyrics.length - 1];
+    return Math.min(3600, Math.ceil((last?.end || 0) + 5));
   }
 
   /** Current sentence view for the 3D panel (race mode). */
@@ -447,7 +597,7 @@ export class TypingGame {
       totalChars: total,
       typedChars: done,
       elapsedSec,
-      elapsedLabel: formatRaceClockStatic(elapsedSec),
+      elapsedLabel: formatRaceClock(elapsedSec),
       cpm: this.getCpm(),
       wpm: this.getWpm(),
       accuracy: this.getAccuracy(),
@@ -526,6 +676,12 @@ export class TypingGame {
     return false;
   }
 
+  /**
+   * Process one Cangjie radical key (A–Z).
+   * In 速成 mode, completing the required code opens candidate pick when ambiguous.
+   * @param {string} letter
+   * @returns {boolean} whether the key was accepted into the buffer
+   */
   handleLetter(letter) {
     if (!this.running || !this.target || this.raceEnded) return;
     if (this.revealOpen) return;
@@ -594,6 +750,11 @@ export class TypingGame {
    * Mandatory Spacebar confirmation for all modes.
    * 倉頡: evaluate buffered radical sequence.
    * 速成: submit currently highlighted candidate.
+   */
+  /**
+   * Space / submit: in Quick pick, commits highlighted (#1) candidate;
+   * otherwise validates the current buffer against the required code.
+   * @returns {boolean}
    */
   handleSpaceSubmit() {
     if (!this.running || !this.target || this.raceEnded || this.revealOpen) return false;
@@ -817,6 +978,11 @@ export class TypingGame {
   /**
    * Number key 1–9: immediately select & submit that candidate (速成).
    */
+  /**
+   * Commit a 速成 candidate from the current page (index 0–8 → keys 1–9).
+   * @param {number} pageIndex
+   * @returns {boolean}
+   */
   commitPageCandidate(pageIndex) {
     if (this.raceEnded || this.revealOpen) return false;
     if (!this.quickPicking) return false;
@@ -943,6 +1109,10 @@ export class TypingGame {
     });
   }
 
+  /**
+   * Backspace: exit candidate pick (clear buffer) or delete the last radical.
+   * No-op while the reveal modal is open.
+   */
   backspace() {
     if (this.revealOpen) return;
     if (this.quickPicking) {
@@ -1132,9 +1302,7 @@ export class TypingGame {
     if (this.playMode === 'race' && this.raceLimitSec > 0) {
       sec = Math.max(0, this.raceLimitSec - sec);
     }
-    const m = Math.floor(sec / 60);
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
+    return formatRaceClock(sec);
   }
 
   _emitRace(extra = {}) {
@@ -1142,6 +1310,9 @@ export class TypingGame {
     const total = this.raceSeq.length || 1;
     const done = Math.min(this.stats.completed, total);
     const remain = this.getRaceTimeRemainingSec();
+    const songElapsed = this.songSyncEnabled ? this.getSongElapsedSec() : 0;
+    const activeLyric = this.songSyncEnabled ? this.getActiveLyric(songElapsed) : null;
+    const activeNotes = this.songSyncEnabled ? this.getActiveMidiNotes(songElapsed) : [];
     this.onRaceUpdate({
       progress: done / total,
       done,
@@ -1153,6 +1324,11 @@ export class TypingGame {
       timeProgress: this.raceLimitSec ? this.getRaceTimeProgress() : 0,
       timeRemainingSec: remain,
       timerLabel: this.getElapsedLabel(),
+      songSync: this.songSyncEnabled,
+      songElapsed,
+      activeLyric,
+      activeNotes,
+      songMeta: this.songMeta,
       ...extra,
     });
   }

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { VirtualKeyboard, FloatingScreen } from './keyboard3d.js';
-import { TypingGame, buildRefSheet } from './game.js';
+import { TypingGame, buildRefSheet, formatRaceClock } from './game.js';
 import { loadDictionary, SAMPLE_TEXTS, codeMap, dictSource } from './dictLoader.js';
 import { registerServiceWorker, setupInstallPrompt } from './pwa.js';
 import { bgm } from './bgm.js';
 import { themeManager } from './themeManager.js';
 import { MobileUi, isMobileViewport } from './mobileUi.js';
+import { processSongMedia, lyricsToRaceText } from './apiService.js';
 
 registerServiceWorker();
 setupInstallPrompt();
@@ -246,13 +247,6 @@ function updateHud(data) {
   }
 }
 
-function formatRaceClock(sec) {
-  const s = Math.max(0, Math.ceil(Number(sec) || 0));
-  const m = Math.floor(s / 60);
-  const r = String(s % 60).padStart(2, '0');
-  return `${m}:${r}`;
-}
-
 function updateRaceHud(data) {
   const track = document.getElementById('race-track');
   if (!track) return;
@@ -277,8 +271,8 @@ function updateRaceHud(data) {
       const goalEl = document.getElementById('race-time-label');
       const remainEl = document.getElementById('race-time-remain');
       const fill = document.getElementById('race-time-bar-fill');
-      if (goalEl) goalEl.textContent = `目標 ${formatRaceClock(limit)}`;
-      if (remainEl) remainEl.textContent = formatRaceClock(remain);
+      if (goalEl) goalEl.textContent = `目標 ${formatRaceClock(limit, { round: 'ceil' })}`;
+      if (remainEl) remainEl.textContent = formatRaceClock(remain, { round: 'ceil' });
       if (fill) {
         const tp = Math.min(1, Math.max(0, data.timeProgress || 0));
         fill.style.width = `${Math.round(tp * 100)}%`;
@@ -294,11 +288,25 @@ function updateRaceHud(data) {
   const titleEl = document.getElementById('race-metrics');
   if (titleEl) {
     let title = m?.title || '文章';
+    if (data.songSync && data.activeLyric?.text) {
+      const line = data.activeLyric.text;
+      title = line.length > 18 ? `${line.slice(0, 18)}…` : line;
+    }
     if (data.finished) title += data.completed ? ' · 完成' : ' · 時間到';
     titleEl.textContent = title;
     titleEl.title = m
       ? `${m.title || '文章'} · ${m.totalChars} 字 · 平均碼長 ${m.avgKeyLen} · ${m.difficulty}`
       : title;
+  }
+
+  // MIDI rhythm pulse — flash accent keys while notes are active
+  if (data.songSync && data.activeNotes?.length && keyboard?.pulseKey) {
+    const pitches = data.activeNotes.slice(0, 4);
+    for (const note of pitches) {
+      // Map MIDI pitch → A–Z radical key for a subtle rhythm flash
+      const letter = String.fromCharCode(65 + (Math.abs(note.pitch) % 26));
+      keyboard.pulseKey(letter, 140);
+    }
   }
 }
 
@@ -741,6 +749,79 @@ document.getElementById('txt-upload').addEventListener('change', async (e) => {
   const text = await file.text();
   const { sequenceLength, metrics } = game.loadRaceText(text, file.name);
   showAnalytics(metrics, sequenceLength);
+});
+
+// —— Dynamic YouTube song → lyrics + MIDI ——
+const songQueryInput = document.getElementById('song-query');
+const songFetchBtn = document.getElementById('btn-fetch-song');
+const songStatusEl = document.getElementById('song-status');
+let songFetchAbort = null;
+
+function setSongStatus(msg, isError = false) {
+  if (!songStatusEl) return;
+  songStatusEl.textContent = msg || '';
+  songStatusEl.classList.toggle('is-error', !!isError);
+}
+
+async function fetchSongForRace() {
+  const query = (songQueryInput?.value || '').trim();
+  if (!query) {
+    setSongStatus('請先輸入歌曲關鍵字', true);
+    songQueryInput?.focus();
+    return;
+  }
+  if (songFetchAbort) songFetchAbort.abort();
+  songFetchAbort = new AbortController();
+
+  document.querySelectorAll('.sample-btn').forEach((b) => b.classList.remove('active'));
+  if (songFetchBtn) songFetchBtn.disabled = true;
+  setSongStatus('正在搜尋 YouTube、擷取歌詞並轉錄 MIDI…（可能需要 1–3 分鐘）');
+
+  try {
+    const media = await processSongMedia(query, { signal: songFetchAbort.signal });
+    if (!lyricsToRaceText(media.lyrics || [])) {
+      setSongStatus(`找到「${media.title}」，但沒有可用字幕／歌詞`, true);
+      return;
+    }
+    const result = game.loadSongMedia(media);
+    showAnalytics(result.metrics, result.sequenceLength);
+
+    const suggested = game.getSuggestedSongLimitSec();
+    if (suggested > 0) {
+      const sel = document.getElementById('race-time-limit');
+      const custom = document.getElementById('race-custom-seconds');
+      const wrap = document.getElementById('race-custom-time-wrap');
+      if (sel && custom && wrap) {
+        sel.value = 'custom';
+        custom.value = String(suggested);
+        wrap.classList.remove('hidden');
+        persistRaceTime(suggested);
+      }
+    }
+
+    const noteBit = result.noteCount
+      ? ` · ${result.noteCount} MIDI notes`
+      : ' · MIDI 空白（仍可用歌詞競速）';
+    setSongStatus(
+      `已載入「${media.title}」· ${result.lyricCount} 句歌詞 · ${result.sequenceLength} 可打字${noteBit}`
+    );
+  } catch (err) {
+    console.error('[song]', err);
+    setSongStatus(err?.message || '歌曲載入失敗', true);
+  } finally {
+    if (songFetchBtn) songFetchBtn.disabled = false;
+    songFetchAbort = null;
+  }
+}
+
+songFetchBtn?.addEventListener('click', () => {
+  void fetchSongForRace();
+});
+songQueryInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void fetchSongForRace();
+  }
 });
 
 const RACE_TIME_KEY = 'vincy-race-time-sec';

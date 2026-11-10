@@ -1,5 +1,5 @@
 /* Vincy's typing lab — lightweight offline cache */
-const CACHE_VERSION = 'vincys-typing-lab-v17';
+const CACHE_VERSION = 'vincys-typing-lab-v18';
 
 /** Small assets only — large dict JSON is runtime-cached (avoids install hang). */
 const PRECACHE = [
@@ -25,6 +25,7 @@ const PRECACHE = [
   './texts/sanzi.txt',
   './texts/news.txt',
   './texts/classical.txt',
+  './texts/qinghuaci.txt',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

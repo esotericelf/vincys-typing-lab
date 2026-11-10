@@ -427,4 +427,9 @@ export const SAMPLE_TEXTS = [
     title: '古典散文（節錄）',
     path: './texts/classical.txt',
   },
+  {
+    id: 'qinghuaci',
+    title: '周杰倫 - 青花瓷 (節錄)',
+    path: './texts/qinghuaci.txt',
+  },
 ];
