@@ -1,7 +1,12 @@
-# Static site — no build. Connect this GitHub repo in Netlify and set publish directory to `.`
+# Static site. Build writes js/apiConfig.generated.js from Netlify env:
+#   SONG_API_SECRET  (required) — shared with Cloud Run API_SECRET_KEY
+#   SONG_API_BASE    (optional) — Cloud Run URL
 [build]
   publish = "."
-  command = "exit 0"
+  command = "node scripts/write-api-config.mjs"
+
+[build.environment]
+  NODE_VERSION = "20"
 
 [[headers]]
   for = "/*"

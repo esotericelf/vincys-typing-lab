@@ -1,15 +1,35 @@
 /**
  * Song media API client — YouTube search → lyrics + MIDI for TypingGame.
  *
- * Configure override via:
- *   window.SONG_API_BASE = 'https://process-song-media-....run.app'
- * or localStorage key `vincy-song-api-base`.
+ * Auth: sends `X-API-Key` (and `Authorization: Bearer`) from:
+ *   1. window.SONG_API_SECRET / window.SONG_API_KEY
+ *   2. localStorage `vincy-song-api-secret`
+ *   3. Netlify-injected `js/apiConfig.generated.js` (SONG_API_SECRET env)
+ *
+ * Base URL override:
+ *   window.SONG_API_BASE or localStorage `vincy-song-api-base` or generated config.
  */
 
-const DEFAULT_API_BASE =
-  'https://process-song-media-933297714207.asia-east1.run.app';
+import {
+  SONG_API_SECRET as DEFAULT_SECRET,
+  SONG_API_BASE as DEFAULT_BASE,
+} from './apiConfig.defaults.js';
 
-const STORAGE_KEY = 'vincy-song-api-base';
+const STORAGE_BASE_KEY = 'vincy-song-api-base';
+const STORAGE_SECRET_KEY = 'vincy-song-api-secret';
+
+/** @type {string} */
+let generatedSecret = DEFAULT_SECRET;
+/** @type {string} */
+let generatedBase = DEFAULT_BASE;
+
+try {
+  const mod = await import('./apiConfig.generated.js');
+  if (mod?.SONG_API_SECRET) generatedSecret = String(mod.SONG_API_SECRET);
+  if (mod?.SONG_API_BASE) generatedBase = String(mod.SONG_API_BASE);
+} catch {
+  /* generated file missing until Netlify/local write-api-config runs */
+}
 
 /**
  * @returns {string} Cloud Run / Functions base URL (no trailing slash)
@@ -19,12 +39,12 @@ export function getSongApiBase() {
     if (typeof window !== 'undefined' && window.SONG_API_BASE) {
       return String(window.SONG_API_BASE).replace(/\/$/, '');
     }
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(STORAGE_BASE_KEY);
     if (stored) return stored.replace(/\/$/, '');
   } catch {
     /* ignore */
   }
-  return DEFAULT_API_BASE.replace(/\/$/, '');
+  return String(generatedBase || DEFAULT_BASE).replace(/\/$/, '');
 }
 
 /**
@@ -33,12 +53,61 @@ export function getSongApiBase() {
 export function setSongApiBase(base) {
   const cleaned = String(base || '').trim().replace(/\/$/, '');
   try {
-    if (cleaned) localStorage.setItem(STORAGE_KEY, cleaned);
-    else localStorage.removeItem(STORAGE_KEY);
+    if (cleaned) localStorage.setItem(STORAGE_BASE_KEY, cleaned);
+    else localStorage.removeItem(STORAGE_BASE_KEY);
   } catch {
     /* ignore */
   }
   return cleaned || getSongApiBase();
+}
+
+/**
+ * Shared secret for Cloud Run Flask gate.
+ * @returns {string}
+ */
+export function getSongApiSecret() {
+  try {
+    if (typeof window !== 'undefined') {
+      const w = window.SONG_API_SECRET || window.SONG_API_KEY;
+      if (w) return String(w).trim();
+    }
+    const stored = localStorage.getItem(STORAGE_SECRET_KEY);
+    if (stored) return stored.trim();
+  } catch {
+    /* ignore */
+  }
+  return String(generatedSecret || DEFAULT_SECRET || '').trim();
+}
+
+/**
+ * @param {string} secret
+ */
+export function setSongApiSecret(secret) {
+  const cleaned = String(secret || '').trim();
+  try {
+    if (cleaned) localStorage.setItem(STORAGE_SECRET_KEY, cleaned);
+    else localStorage.removeItem(STORAGE_SECRET_KEY);
+  } catch {
+    /* ignore */
+  }
+  return cleaned || getSongApiSecret();
+}
+
+/**
+ * Headers for authenticated song API calls.
+ * @returns {Record<string, string>}
+ */
+export function songApiAuthHeaders() {
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  const secret = getSongApiSecret();
+  if (secret) {
+    headers['X-API-Key'] = secret;
+    headers.Authorization = `Bearer ${secret}`;
+  }
+  return headers;
 }
 
 /**
@@ -66,6 +135,12 @@ export async function processSongMedia(query, opts = {}) {
   const q = String(query || '').trim();
   if (!q) throw new Error('請輸入歌曲名稱或關鍵字');
 
+  if (!getSongApiSecret()) {
+    throw new Error(
+      '缺少 API 金鑰：請在 Netlify 設定 SONG_API_SECRET，或於主控台執行 localStorage.setItem("vincy-song-api-secret", "…")'
+    );
+  }
+
   const base = getSongApiBase();
   const url = `${base}/process-song-media`;
   const timeoutMs = opts.timeoutMs ?? 600_000; // basic-pitch can be slow
@@ -77,7 +152,7 @@ export async function processSongMedia(query, opts = {}) {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: songApiAuthHeaders(),
       body: JSON.stringify({ query: q }),
       signal,
     });
@@ -91,6 +166,9 @@ export async function processSongMedia(query, opts = {}) {
       throw new Error(text || `HTTP ${res.status}`);
     }
 
+    if (res.status === 401) {
+      throw new Error('API 金鑰無效或未授權（401）');
+    }
     if (!res.ok) {
       throw new Error(body?.error || `API error ${res.status}`);
     }

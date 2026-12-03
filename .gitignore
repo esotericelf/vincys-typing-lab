@@ -20,6 +20,8 @@ Desktop.ini
 *.key
 credentials.json
 serviceAccount*.json
+# Netlify/local build injects SONG_API_SECRET here — never commit
+js/apiConfig.generated.js
 
 # Logs / build
 *.log
