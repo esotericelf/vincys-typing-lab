@@ -32,3 +32,6 @@ temp/
 
 # Local scratch
 dict_sample.txt
+
+# Local Netlify folder
+.netlify
