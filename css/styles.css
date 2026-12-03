@@ -1469,6 +1469,35 @@ body.is-mobile.race-summary-open #race-summary-modal {
   background: rgba(0, 0, 0, 0.22);
 }
 
+.song-cookies-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin: 0.35rem 0 0.25rem;
+}
+
+.song-cookies-btn {
+  font-size: 0.78rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.song-cookies-status {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.song-cookies-status.is-ready {
+  color: var(--ok);
+}
+
+.song-cookies-hint {
+  margin: 0 0 0.55rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
 .song-search-row {
   display: flex;
   flex-wrap: wrap;

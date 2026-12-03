@@ -6,7 +6,14 @@ import { registerServiceWorker, setupInstallPrompt } from './pwa.js';
 import { bgm } from './bgm.js';
 import { themeManager } from './themeManager.js';
 import { MobileUi, isMobileViewport } from './mobileUi.js';
-import { processSongMedia, lyricsToRaceText } from './apiService.js';
+import {
+  processSongMedia,
+  lyricsToRaceText,
+  getYoutubeCookies,
+  setYoutubeCookies,
+  clearYoutubeCookies,
+  hasYoutubeCookies,
+} from './apiService.js';
 
 registerServiceWorker();
 setupInstallPrompt();
@@ -755,6 +762,9 @@ document.getElementById('txt-upload').addEventListener('change', async (e) => {
 const songQueryInput = document.getElementById('song-query');
 const songFetchBtn = document.getElementById('btn-fetch-song');
 const songStatusEl = document.getElementById('song-status');
+const songCookiesStatusEl = document.getElementById('song-cookies-status');
+const songCookiesFile = document.getElementById('youtube-cookies-file');
+const songCookiesClearBtn = document.getElementById('btn-clear-yt-cookies');
 let songFetchAbort = null;
 
 function setSongStatus(msg, isError = false) {
@@ -763,11 +773,54 @@ function setSongStatus(msg, isError = false) {
   songStatusEl.classList.toggle('is-error', !!isError);
 }
 
+function refreshSongCookiesStatus() {
+  if (!songCookiesStatusEl) return;
+  if (hasYoutubeCookies()) {
+    const n = getYoutubeCookies().length;
+    songCookiesStatusEl.textContent = `cookies 已就緒（${n} 字元）`;
+    songCookiesStatusEl.classList.add('is-ready');
+  } else {
+    songCookiesStatusEl.textContent = '尚未設定 cookies';
+    songCookiesStatusEl.classList.remove('is-ready');
+  }
+}
+
+songCookiesFile?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    if (!text.includes('youtube.com') && !text.includes('.youtube.')) {
+      setSongStatus('此檔案不像 YouTube cookies.txt（需含 youtube.com）', true);
+      return;
+    }
+    setYoutubeCookies(text);
+    refreshSongCookiesStatus();
+    setSongStatus('已儲存 YouTube cookies，可以搜尋歌曲了');
+  } catch (err) {
+    setSongStatus(err?.message || 'cookies 讀取失敗', true);
+  } finally {
+    e.target.value = '';
+  }
+});
+
+songCookiesClearBtn?.addEventListener('click', () => {
+  clearYoutubeCookies();
+  refreshSongCookiesStatus();
+  setSongStatus('已清除 YouTube cookies');
+});
+
+refreshSongCookiesStatus();
+
 async function fetchSongForRace() {
   const query = (songQueryInput?.value || '').trim();
   if (!query) {
     setSongStatus('請先輸入歌曲關鍵字', true);
     songQueryInput?.focus();
+    return;
+  }
+  if (!hasYoutubeCookies()) {
+    setSongStatus('請先上傳 YouTube cookies.txt（見上方說明）', true);
     return;
   }
   if (songFetchAbort) songFetchAbort.abort();

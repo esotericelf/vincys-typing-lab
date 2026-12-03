@@ -17,6 +17,7 @@ import {
 
 const STORAGE_BASE_KEY = 'vincy-song-api-base';
 const STORAGE_SECRET_KEY = 'vincy-song-api-secret';
+const STORAGE_YT_COOKIES_KEY = 'vincy-youtube-cookies';
 
 /** @type {string} */
 let generatedSecret = DEFAULT_SECRET;
@@ -111,6 +112,44 @@ export function songApiAuthHeaders() {
 }
 
 /**
+ * Netscape cookies.txt text used to pass YouTube's bot check from Cloud Run.
+ * @returns {string}
+ */
+export function getYoutubeCookies() {
+  try {
+    if (typeof window !== 'undefined' && window.YOUTUBE_COOKIES) {
+      return String(window.YOUTUBE_COOKIES);
+    }
+    return localStorage.getItem(STORAGE_YT_COOKIES_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * @param {string} text Netscape cookies.txt contents
+ */
+export function setYoutubeCookies(text) {
+  const cleaned = String(text || '').trim();
+  try {
+    if (cleaned) localStorage.setItem(STORAGE_YT_COOKIES_KEY, cleaned);
+    else localStorage.removeItem(STORAGE_YT_COOKIES_KEY);
+  } catch {
+    /* ignore quota */
+  }
+  return cleaned;
+}
+
+export function clearYoutubeCookies() {
+  return setYoutubeCookies('');
+}
+
+export function hasYoutubeCookies() {
+  const t = getYoutubeCookies();
+  return t.includes('youtube.com') || t.includes('\t');
+}
+
+/**
  * @typedef {{ text: string, start: number, end: number }} LyricBlock
  * @typedef {{ start: number, end: number, pitch: number, amplitude?: number }} MidiNote
  * @typedef {{
@@ -141,6 +180,13 @@ export async function processSongMedia(query, opts = {}) {
     );
   }
 
+  const youtubeCookies = (opts.youtubeCookies || getYoutubeCookies() || '').trim();
+  if (!youtubeCookies) {
+    throw new Error(
+      '需要 YouTube cookies：請先上傳 cookies.txt（擴充功能 Get cookies.txt LOCALLY，在 youtube.com 登入後匯出）'
+    );
+  }
+
   const base = getSongApiBase();
   const url = `${base}/process-song-media`;
   const timeoutMs = opts.timeoutMs ?? 600_000; // basic-pitch can be slow
@@ -153,7 +199,7 @@ export async function processSongMedia(query, opts = {}) {
     const res = await fetch(url, {
       method: 'POST',
       headers: songApiAuthHeaders(),
-      body: JSON.stringify({ query: q }),
+      body: JSON.stringify({ query: q, youtubeCookies }),
       signal,
     });
 

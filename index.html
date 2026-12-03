@@ -368,6 +368,18 @@
 
           <div class="song-search" id="song-search">
             <p class="start-section-label">動態歌曲（YouTube → 歌詞 + MIDI）</p>
+            <div class="song-cookies-row">
+              <label class="upload-btn song-cookies-btn" for="youtube-cookies-file">
+                上傳 YouTube cookies.txt
+                <input type="file" id="youtube-cookies-file" accept=".txt,text/plain" hidden />
+              </label>
+              <button type="button" class="sample-btn" id="btn-clear-yt-cookies">清除 cookies</button>
+              <span class="song-cookies-status" id="song-cookies-status">尚未設定 cookies</span>
+            </div>
+            <p class="song-cookies-hint">
+              Cloud Run 會被 YouTube 擋 bot：用 Chrome 擴充「Get cookies.txt LOCALLY」，
+              在 youtube.com 登入後匯出 cookies.txt 再上傳（建議用拋棄式帳號）。
+            </p>
             <div class="song-search-row">
               <input
                 type="search"
